@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+
+# Local MNIST download used by training.py
+data/
+
+# Chalice build/deployment state
+ml-ops/lambda/.chalice/deployed/
+ml-ops/lambda/.chalice/config.json.bak

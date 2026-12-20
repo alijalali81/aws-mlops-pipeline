@@ -1,13 +1,23 @@
-export IMG='number_5.png'
-export URL=`chalice url`
+#!/usr/bin/env bash
+# Send a sample MNIST image to the deployed Chalice API.
+set -euo pipefail
 
-# Download test image
-echo -e "\n********************** Downloading test image **********************\n"
-curl -o $IMG https://blog.otoro.net/assets/20160401/png/mnist_output_10.png
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+IMAGE_PATH="${1:-${SCRIPT_DIR}/../source/sample_5.png}"
 
-echo -e "\n********************** POST request to Lambda **********************\n"
-(echo -n '{"data": "'; base64 $IMG; echo '"}') |
-curl -H "Content-Type: application/json" -d @- $URL | json_pp
+if [[ -n "${CHALICE_URL:-}" ]]; then
+  URL="${CHALICE_URL}"
+else
+  URL="$(chalice url)"
+fi
 
-# Remove test image
-[ -e $IMG ] && rm $IMG
+PAYLOAD="$(python3 -c '
+import base64, json, sys
+with open(sys.argv[1], "rb") as fh:
+    print(json.dumps({"data": base64.b64encode(fh.read()).decode()}))
+' "${IMAGE_PATH}")"
+
+echo "POST ${URL}"
+curl -sS -X POST "${URL}" \
+  -H "Content-Type: application/json" \
+  -d "${PAYLOAD}" | python3 -m json.tool

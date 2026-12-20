@@ -1,0 +1,12 @@
+{
+  "version": "2.0",
+  "app_name": "mnist-predictor",
+  "stages": {
+    "dev": {
+      "api_gateway_stage": "api",
+      "environment_variables": {
+        "ENDPOINT_NAME": "REPLACE_WITH_SAGEMAKER_ENDPOINT_NAME"
+      }
+    }
+  }
+}

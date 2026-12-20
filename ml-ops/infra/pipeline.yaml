@@ -1,28 +1,29 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  CloudFormation SageMaker pipeline.
+  End-to-end MLOps pipeline: GitHub -> CodePipeline -> CodeBuild -> SageMaker
+  training and endpoint deployment, with an automated endpoint smoke test.
+
 Parameters:
   Email:
-    Description: The email address where CodePipeline sends pipeline notifications
+    Description: Email address that receives CodePipeline notifications.
     Type: String
     MinLength: 4
-  GitHubToken:
-    NoEcho: true
-    Description: Secret. It might look something like 9b189a1654643522561f7b3ebd44a1531a4287af OAuthToken with access to Repo. Go to https://github.com/settings/tokens
+  ConnectionArn:
+    Description: >
+      ARN of an AWS CodeStar Connections GitHub connection with access to the
+      repository (AWS Console: Developer Tools > Settings > Connections).
     Type: String
-    MinLength: 1
-  GitHubUser:
-    Description: GitHub UserName
-    Type: String
-    MinLength: 1
+    AllowedPattern: "^arn:aws[a-z-]*:codestar-connections:[a-z0-9-]+:[0-9]{12}:connection/.+$"
   Repo:
-    Description: GitHub Repo to pull from. Only the Name. not the URL
+    Description: GitHub repository in owner/name format (e.g. alijalali81/aws-mlops-workshop).
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+  Branch:
+    Default: main
+    Description: Branch to build from.
     Type: String
     MinLength: 1
-  Branch:
-    Default: master
-    Description: Branch to use from Repo. Only the Name. not the URL
-    Type: String
+
 Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
@@ -30,8 +31,7 @@ Metadata:
           default: "Stack Settings"
         Parameters:
           - Email
-          - GitHubToken
-          - GitHubUser
+          - ConnectionArn
           - Repo
           - Branch
 
@@ -62,94 +62,105 @@ Resources:
     Type: AWS::CodeBuild::Project
     Properties:
       Name: !Sub ${AWS::StackName}-pipeline-modeltraining
-      Description: Trains machine learning model using SageMaker
+      Description: Trains the MNIST model with SageMaker and deploys an endpoint
       ServiceRole: !GetAtt CodeBuildRole.Arn
       Artifacts:
         Type: CODEPIPELINE
       Environment:
         Type: LINUX_CONTAINER
         ComputeType: BUILD_GENERAL1_SMALL
-        Image: aws/codebuild/python:3.6.5
+        Image: aws/codebuild/standard:7.0
+        EnvironmentVariables:
+          - Name: SAGEMAKER_ROLE_ARN
+            Type: PLAINTEXT
+            Value: !GetAtt SagemakerRole.Arn
+          - Name: DATA_BUCKET
+            Type: PLAINTEXT
+            Value: !Ref DataBucket
+          - Name: STACK_NAME
+            Type: PLAINTEXT
+            Value: !Ref AWS::StackName
       Source:
         Type: CODEPIPELINE
-        BuildSpec: !Sub |
-          version: 0.2
+        BuildSpec: |
+          version: "0.2"
+          runtime-versions:
+            python: "3.11"
           phases:
+            install:
+              commands:
+                - python -m pip install --upgrade pip
             pre_build:
               commands:
-                - echo "Installing requirements"
-                - pip install --upgrade pip
-                - pip install -r ../source/requirements.txt
+                - pip install -r ml-ops/source/requirements.txt
             build:
               commands:
-                - echo "Running training.py"
-                - cd ../source
-                - python training.py "${SagemakerRole.Arn}" "${DataBucket}" "${AWS::StackName}" $CODEBUILD_RESOLVED_SOURCE_VERSION
+                - python ml-ops/source/training.py "$SAGEMAKER_ROLE_ARN" "$DATA_BUCKET" "$STACK_NAME" "$CODEBUILD_RESOLVED_SOURCE_VERSION"
             post_build:
               commands:
-                - echo "Cleaning"
+                - echo "Training and deployment complete"
           artifacts:
             files:
               - '**/*'
-      TimeoutInMinutes: 30
+      TimeoutInMinutes: 60
 
   TestEndpointProjectQA:
     Type: AWS::CodeBuild::Project
     Properties:
       Name: !Sub ${AWS::StackName}-pipeline-test-qa
-      Description: Checks if endpoint is working
+      Description: Sends a sample MNIST image to the deployed endpoint
       ServiceRole: !GetAtt CodeBuildRole.Arn
       Artifacts:
         Type: CODEPIPELINE
       Environment:
         Type: LINUX_CONTAINER
         ComputeType: BUILD_GENERAL1_SMALL
-        Image: aws/codebuild/python:3.6.5
+        Image: aws/codebuild/standard:7.0
+        EnvironmentVariables:
+          - Name: STACK_NAME
+            Type: PLAINTEXT
+            Value: !Ref AWS::StackName
       Source:
         Type: CODEPIPELINE
-        BuildSpec: !Sub |
-          version: 0.2
+        BuildSpec: |
+          version: "0.2"
+          runtime-versions:
+            python: "3.11"
           phases:
             install:
               commands:
-                - apt-get update -y
-                - apt-get install -y libgl1-mesa-dev
+                - python -m pip install --upgrade pip
             pre_build:
               commands:
-                - echo "Installing requirements"
-                - pip install --upgrade pip
-                - pip install -r ../source/requirements.txt
+                - pip install -r ml-ops/source/requirements-test.txt
             build:
               commands:
-              - echo "Running test.py"
-              - python ../source/test.py "${AWS::StackName}" $CODEBUILD_RESOLVED_SOURCE_VERSION
+                - python ml-ops/source/test.py "$STACK_NAME" "$CODEBUILD_RESOLVED_SOURCE_VERSION"
       TimeoutInMinutes: 30
-
-
 
   Pipeline:
     Type: AWS::CodePipeline::Pipeline
     Properties:
       ArtifactStore:
-        Location: !Ref "ArtifactStoreBucket"
+        Location: !Ref ArtifactStoreBucket
         Type: S3
       DisableInboundStageTransitions: []
-      Name: !Ref "AWS::StackName"
-      RoleArn: !GetAtt [PipelineRole, Arn]
+      Name: !Ref AWS::StackName
+      RoleArn: !GetAtt PipelineRole.Arn
       Stages:
         - Name: Source
           Actions:
             - Name: Source
               ActionTypeId:
                 Category: Source
-                Owner: ThirdParty
-                Provider: GitHub
+                Owner: AWS
+                Provider: CodeStarSourceConnection
                 Version: "1"
               Configuration:
-                Owner: !Ref "GitHubUser"
-                Repo: !Ref "Repo"
-                Branch: !Ref "Branch"
-                OAuthToken: !Ref "GitHubToken"
+                ConnectionArn: !Ref ConnectionArn
+                FullRepositoryId: !Ref Repo
+                BranchName: !Ref Branch
+                OutputArtifactFormat: CODE_ZIP
               OutputArtifacts:
                 - Name: src
               RunOrder: "1"
@@ -162,7 +173,7 @@ Resources:
                 Provider: CodeBuild
                 Version: "1"
               Configuration:
-                ProjectName: !Ref "ModelTrainingProject"
+                ProjectName: !Ref ModelTrainingProject
               InputArtifacts:
                 - Name: src
               OutputArtifacts:
@@ -177,13 +188,12 @@ Resources:
                 Provider: CodeBuild
                 Version: "1"
               Configuration:
-                ProjectName: !Ref "TestEndpointProjectQA"
+                ProjectName: !Ref TestEndpointProjectQA
               InputArtifacts:
                 - Name: src
               OutputArtifacts:
                 - Name: bldqa
-              RunOrder: "2"
-
+              RunOrder: "1"
 
   CFNRole:
     Type: AWS::IAM::Role
@@ -205,7 +215,7 @@ Resources:
               - Action:
                   - sagemaker:*
                   - iam:PassRole
-                  - logs:DescribeLogStreams
+                  - logs:*
                   - s3:*
                 Effect: Allow
                 Resource: "*"
@@ -275,6 +285,10 @@ Resources:
                   - logs:*
                 Effect: Allow
                 Resource: "*"
+              - Action:
+                  - codestar-connections:UseConnection
+                Effect: Allow
+                Resource: !Ref ConnectionArn
 
   SagemakerRole:
     Type: AWS::IAM::Role
@@ -305,7 +319,7 @@ Resources:
               - Action:
                   - logs:*
                 Effect: Allow
-                Resource: arn:aws:logs:::*
+                Resource: "*"
 
 Outputs:
   PipelineUrl:
@@ -313,9 +327,11 @@ Outputs:
     Description: CodePipeline URL
 
   SageMakerRole:
-      Value: !GetAtt SagemakerRole.Arn
-      Description: Role needed to execute in local mode
+    Value: !GetAtt SagemakerRole.Arn
+    Description: Role needed to execute in local mode
 
   ExampleLocalCommand:
-      Value: !Sub python training.py ${SagemakerRole.Arn} ${DataBucket} MODEL_NAME VERSION
-      Description: Example of command that you will need to execute to trigger trainning from your local machine
+    Value: !Sub >
+      python ml-ops/source/training.py ${SagemakerRole.Arn} ${DataBucket}
+      MODEL_NAME VERSION
+    Description: Example command to trigger training from your local machine
