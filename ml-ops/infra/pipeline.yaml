@@ -15,7 +15,7 @@ Parameters:
     Type: String
     AllowedPattern: "^arn:aws[a-z-]*:codestar-connections:[a-z0-9-]+:[0-9]{12}:connection/.+$"
   Repo:
-    Description: GitHub repository in owner/name format (e.g. alijalali81/aws-mlops-workshop).
+    Description: GitHub repository in owner/name format (e.g. alijalali81/aws-mlops-pipeline).
     Type: String
     AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
   Branch:

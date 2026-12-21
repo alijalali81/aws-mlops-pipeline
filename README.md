@@ -1,6 +1,6 @@
-# AWS MLOps Workshop: SageMaker + CodePipeline + Serverless Inference
+# AWS MLOps Pipeline: SageMaker + CodePipeline + Serverless Inference
 
-[![Tests](https://github.com/alijalali81/aws-mlops-workshop/actions/workflows/tests.yml/badge.svg)](https://github.com/alijalali81/aws-mlops-workshop/actions/workflows/tests.yml)
+[![Tests](https://github.com/alijalali81/aws-mlops-pipeline/actions/workflows/tests.yml/badge.svg)](https://github.com/alijalali81/aws-mlops-pipeline/actions/workflows/tests.yml)
 
 An end-to-end MLOps reference project on AWS. A GitHub push can train an MNIST
 classifier with **Amazon SageMaker**, deploy it as a real-time endpoint, run an
@@ -52,7 +52,7 @@ aws cloudformation deploy \
   --parameter-overrides \
     Email=you@example.com \
     ConnectionArn=arn:aws:codestar-connections:us-east-1:123456789012:connection/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx \
-    Repo=alijalali81/aws-mlops-workshop \
+    Repo=alijalali81/aws-mlops-pipeline \
     Branch=main \
   --capabilities CAPABILITY_IAM
 ```
@@ -182,7 +182,7 @@ aws cloudformation delete-stack --stack-name mnist-mlops
 
 ## What was modernized
 
-This repository started as a 2020 workshop using Python 3.6 and Python 2-era
+This repository started as a 2020 demo using Python 3.6 and Python 2-era
 libraries. It now uses:
 
 - CodeStar Connections instead of storing a GitHub personal access token in
